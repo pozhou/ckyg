@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>心栖 - 后端连接测试</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-orange-50 to-pink-50 flex items-center justify-center p-8">
+  <div class="max-w-2xl w-full">
+    <div class="text-center mb-8">
+      <h1 class="text-3xl font-bold gradient-text mb-2">心栖 · 后端连接测试</h1>
+      <p class="text-gray-500" id="status-text">正在检测...</p>
+    </div>
+
+    <div id="results" class="space-y-4">
+      <!-- 动态填充 -->
+    </div>
+
+    <div id="test-actions" class="mt-8 text-center hidden">
+      <button onclick="runTests()" class="bg-orange-400 text-white px-6 py-3 rounded-full font-medium hover:bg-orange-500 transition">
+        🔄 重新测试
+      </button>
+    </div>
+
+    <div id="success-panel" class="mt-8 p-6 bg-green-50 border border-green-200 rounded-2xl text-center hidden">
+      <div class="text-4xl mb-2">🎉</div>
+      <h2 class="text-xl font-bold text-green-700 mb-2">后端连接正常！</h2>
+      <p class="text-green-600 mb-4">所有 API 接口均已就绪</p>
+      <a href="./" class="inline-block bg-green-500 text-white px-6 py-2 rounded-full hover:bg-green-600 transition">
+        打开心栖 →
+      </a>
+    </div>
+
+    <div id="error-panel" class="mt-8 p-6 bg-red-50 border border-red-200 rounded-2xl hidden">
+      <div class="text-center mb-4">
+        <div class="text-4xl mb-2">⚠️</div>
+        <h2 class="text-xl font-bold text-red-700">后端连接异常</h2>
+      </div>
+      <div id="error-detail" class="text-red-600 text-sm font-mono bg-white p-4 rounded-lg"></div>
+      <div class="mt-4 text-sm text-gray-500">
+        <p class="font-medium mb-2">请检查：</p>
+        <ol class="list-decimal list-inside space-y-1 text-left">
+          <li>Vercel 部署是否成功？</li>
+          <li>Upstash Redis 环境变量是否正确设置？</li>
+          <li>是否已重新部署（Redeploy）？</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+
+  <style>
+    .gradient-text {
+      background: linear-gradient(135deg, #FF8C6B, #FF6B4A);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+  </style>
+
+  <script>
+    const API_BASE = window.location.origin + '/api';
+
+    const tests = [
+      { name: '注册 API', url: '/auth/register', method: 'POST', body: { account: 'test_user_' + Date.now(), password: 'test123', nickname: '测试用户' } },
+      { name: '登录 API', url: '/auth/login', method: 'POST', body: { account: 'test_user_' + Date.now(), password: 'test123' }, needsPrev: 0 },
+      { name: '情绪打卡 API', url: '/data/emotions', method: 'POST', body: { mood: '平静', score: 75 } },
+      { name: '日记 API', url: '/data/diaries', method: 'POST', body: { content: '测试日记', mood: '开心' } },
+      { name: '待办 API', url: '/data/todos', method: 'POST', body: { text: '测试待办' } },
+    ];
+
+    let prevResult = null;
+
+    async function runTests() {
+      const resultsEl = document.getElementById('results');
+      const successPanel = document.getElementById('success-panel');
+      const errorPanel = document.getElementById('error-panel');
+      const testActions = document.getElementById('test-actions');
+      const statusText = document.getElementById('status-text');
+
+      resultsEl.innerHTML = '';
+      successPanel.classList.add('hidden');
+      errorPanel.classList.add('hidden');
+      testActions.classList.add('hidden');
+      statusText.textContent = '测试中...';
+
+      let allPassed = true;
+      let errorMessages = [];
+
+      for (let i = 0; i < tests.length; i++) {
+        const test = tests[i];
+        const result = await runTest(test, i);
+        
+        if (result.pass) {
+          prevResult = result.data;
+        } else {
+          allPassed = false;
+          errorMessages.push(`${test.name}: ${result.error}`);
+        }
+      }
+
+      statusText.textContent = '检测完成';
+      testActions.classList.remove('hidden');
+
+      if (allPassed) {
+        successPanel.classList.remove('hidden');
+      } else {
+        errorPanel.classList.remove('hidden');
+        document.getElementById('error-detail').innerHTML = errorMessages.join('<br>');
+      }
+    }
+
+    async function runTest(test, index) {
+      const card = document.createElement('div');
+      card.className = 'bg-white rounded-xl p-4 shadow-sm border flex items-center gap-4';
+      card.innerHTML = `
+        <div class="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center text-gray-400" id="icon-${index}">
+          <span>⏳</span>
+        </div>
+        <div class="flex-1">
+          <div class="font-medium">${test.name}</div>
+          <div class="text-sm text-gray-400 font-mono">${test.method} ${test.url}</div>
+        </div>
+        <div class="text-sm text-gray-400" id="status-${index}">测试中...</div>
+      `;
+      document.getElementById('results').appendChild(card);
+
+      await new Promise(r => setTimeout(r, 300));
+
+      try {
+        const token = prevResult?.token;
+        const headers = { 'Content-Type': 'application/json' };
+        if (token) headers['Authorization'] = token;
+
+        const response = await fetch(API_BASE + test.url, {
+          method: test.method,
+          headers,
+          body: JSON.stringify(test.body),
+        });
+
+        const data = await response.json();
+
+        if (response.ok && data.success !== false) {
+          card.querySelector(`#icon-${index}`).innerHTML = '<span>✅</span>';
+          card.querySelector(`#icon-${index}`).className = 'w-8 h-8 rounded-full bg-green-100 flex items-center justify-center';
+          card.querySelector(`#status-${index}`).textContent = '通过';
+          card.querySelector(`#status-${index}`).className = 'text-sm text-green-500 font-medium';
+          card.className = 'bg-white rounded-xl p-4 shadow-sm border border-green-200 flex items-center gap-4';
+          return { pass: true, data };
+        } else {
+          card.querySelector(`#icon-${index}`).innerHTML = '<span>❌</span>';
+          card.querySelector(`#icon-${index}`).className = 'w-8 h-8 rounded-full bg-red-100 flex items-center justify-center';
+          card.querySelector(`#status-${index}`).textContent = data.error || '失败';
+          card.querySelector(`#status-${index}`).className = 'text-sm text-red-500 font-medium';
+          card.className = 'bg-white rounded-xl p-4 shadow-sm border border-red-200 flex items-center gap-4';
+          return { pass: false, error: data.error || `HTTP ${response.status}` };
+        }
+      } catch (e) {
+        card.querySelector(`#icon-${index}`).innerHTML = '<span>❌</span>';
+        card.querySelector(`#icon-${index}`).className = 'w-8 h-8 rounded-full bg-red-100 flex items-center justify-center';
+        card.querySelector(`#status-${index}`).textContent = '无法连接';
+        card.querySelector(`#status-${index}`).className = 'text-sm text-red-500 font-medium';
+        card.className = 'bg-white rounded-xl p-4 shadow-sm border border-red-200 flex items-center gap-4';
+        return { pass: false, error: e.message };
+      }
+    }
+
+    // 自动运行测试
+    window.addEventListener('load', () => {
+      setTimeout(runTests, 500);
+    });
+  </script>
+</body>
+</html>
